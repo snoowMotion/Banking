@@ -266,3 +266,10 @@ dialog::backdrop{background:rgba(10,14,20,.55)}
 @media (max-width:520px){.mg{grid-template-columns:minmax(0,1fr)}.mg .acts{justify-content:flex-start}}
 
 .field>div>label{display:block}
+
+/* Débit différé */
+.dfacc{display:grid;gap:6px;align-content:start}
+.dfacc>.nm{display:grid;margin:0 0 2px 2px}
+.dfacc>.nm span{color:var(--muted);font-size:12.5px}
+.dfset{margin-top:12px}
+.dfset summary{cursor:pointer;font-weight:600;font-size:13.5px}

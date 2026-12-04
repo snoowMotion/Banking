@@ -45,6 +45,12 @@ public class Account
     public string Currency { get; set; } = "EUR";
     /// <summary>IBAN tronqué uniquement (jamais en clair).</summary>
     public string? IbanMasked { get; set; }
+    /// <summary>Débit différé : jour du mois où les achats par carte sont clôturés (inclus). Nul = débit immédiat.</summary>
+    public int? DeferredCutoffDay { get; set; }
+    /// <summary>Débit différé : jour du mois où le total du cycle est prélevé.</summary>
+    public int? DeferredDebitDay { get; set; }
+
+    public bool IsDeferred => DeferredCutoffDay is not null && DeferredDebitDay is not null;
 }
 
 public class Transaction
@@ -65,6 +71,11 @@ public class Transaction
     public string? CategoryId { get; set; }
     public CategorySource CategorySource { get; set; }
     public bool IsInternalTransfer { get; set; }
+    /// <summary>
+    /// Paiement par carte d'un compte à débit différé : il compte dans l'encours du cycle jusqu'au prélèvement.
+    /// Les prélèvements et virements du même compte sont immédiats et ne le sont pas.
+    /// </summary>
+    public bool IsCardPayment { get; set; }
     public string? Note { get; set; }
     public DateTime CreatedAt { get; set; }
 

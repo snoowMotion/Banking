@@ -74,7 +74,8 @@ public static class Reconciler
     /// <summary>Fusionne une opération entrante dans une saisie manuelle ou une opération en attente.</summary>
     public static void Merge(Transaction existing, ParsedTransaction row, string id)
     {
-        existing.BookingDate = row.Date;
+        // Une saisie « carte » garde sa date d'achat : celle de la banque ne doit pas la faire changer de période de budget.
+        if (!existing.IsCardPayment) existing.BookingDate = row.Date;
         existing.Status = row.Pending ? TransactionStatus.Pending : TransactionStatus.Booked;
         existing.ProviderTransactionId = id;
         existing.Counterparty ??= row.Counterparty;

@@ -65,6 +65,7 @@
   let S = null;          // réglages du budget (forme du serveur)
   let CATS = [];         // catégories
   let ACCOUNTS = [];
+  let DEFERRED = [];
   let TODAY = '';        // date du jour côté serveur (Europe/Paris)
   let M = '';            // période affichée (yyyy-MM)
   let SUM = null;        // synthèse de la période (serveur)
@@ -417,9 +418,9 @@
   async function loadSuivi() {
     const seq = ++suiviSeq;
     try {
-      const [sm, tx] = await Promise.all([api('/periods/' + M), api('/transactions?' + journalQuery())]);
+      const [sm, tx, df] = await Promise.all([api('/periods/' + M), api('/transactions?' + journalQuery()), api('/deferred')]);
       if (seq !== suiviSeq) return;
-      SUM = sm; TX = tx.items; TXTOTAL = tx.total;
+      SUM = sm; TX = tx.items; TXTOTAL = tx.total; DEFERRED = df;
       renderSuivi();
     } catch (e) { if (e.status !== 401) setMsg(e.message, true); }
   }
@@ -538,6 +539,7 @@
     const paceFrac = sm.isCurrent ? sm.elapsed / D : null;
     $('envList').innerHTML = sm.envelopes.map((e) => envRow(e, paceFrac)).join('');
 
+    renderDeferred();
     renderFixed(sm);
     renderExtras(sm);
     renderOneOffs(sm);
@@ -576,7 +578,7 @@
       $('jList').innerHTML = list.map((t) => {
         const armed = pendDel === t.id;
         const cat = t.isInternalTransfer ? 'Virement interne' : t.categoryId ? catLabel(t.categoryId) : 'À trier';
-        const tag = (t.isInternalTransfer ? '' : !t.categoryId ? '<span class="tag todo">à trier</span>' : '') + (t.status === 'pending' ? '<span class="tag pend">en attente</span>' : '');
+        const tag = (t.isInternalTransfer ? '' : !t.categoryId ? '<span class="tag todo">à trier</span>' : '') + (t.status === 'pending' ? '<span class="tag pend">en attente</span>' : '') + (t.isCard ? '<span class="tag">carte</span>' : '');
         const detail = [t.note || (t.counterparty && t.remittance ? t.remittance : ''), t.note ? txLabel(t) : (t.counterparty || (t.remittance && !t.note ? t.remittance : '')), t.accountLabel].filter(Boolean);
         const sub = Array.from(new Set(detail)).map(esc).join(' &middot; ');
         const credit = t.amount > 0;
@@ -593,6 +595,7 @@
   function resetForm(keepCat) {
     editTx = null;
     $('xAmt').value = ''; $('xNote').value = ''; $('xRef').checked = false;
+    $('xCard').checked = true; syncCardBox();
     ['xAmt', 'xDate', 'xAcc', 'xRef'].forEach((id) => { $(id).disabled = false; });
     $('xSubmit').textContent = 'Ajouter';
     $('xCancel').hidden = true;
@@ -612,7 +615,8 @@
       date = $('xDate').value || defaultDate();
       accountId = +$('xAcc').value;
     }
-    const body = { date: date, amount: amount, categoryId: $('xCat').value, note: $('xNote').value.trim(), accountId: accountId, isInternalTransfer: false };
+    const body = { date: date, amount: amount, categoryId: $('xCat').value, note: $('xNote').value.trim(), accountId: accountId, isInternalTransfer: false,
+      isCard: isDeferredAcc(accountId) ? $('xCard').checked : null };
     const wasEdit = editTx;
     try {
       if (wasEdit) await api('/transactions/' + wasEdit.id, { method: 'PUT', json: body });
@@ -652,6 +656,7 @@
     $('xCat').value = t.categoryId || $('xCat').options[0].value;
     $('xDate').value = t.date;
     $('xAcc').value = String(t.accountId);
+    $('xCard').checked = !!t.isCard; syncCardBox();
     $('xNote').value = t.note || '';
     ['xAmt', 'xDate', 'xAcc', 'xRef'].forEach((i) => { $(i).disabled = !t.isManual; });
     $('xSubmit').textContent = 'Enregistrer';
@@ -674,6 +679,74 @@
     } catch (e) { setMsg(e.message || 'Export impossible.', true); }
   }
 
+
+  /* ================= Débit différé ================= */
+  let dfT = 0;
+  function dfMsg(t, err) {
+    const m = $('dfMsg');
+    m.textContent = t || '';
+    m.className = 'msg' + (err ? ' err' : '');
+    clearTimeout(dfT);
+    if (t && !err) dfT = setTimeout(() => { m.textContent = ''; }, 5000);
+  }
+
+  const isDeferredAcc = (id) => { const a = ACCOUNTS.find((x) => x.id === id); return !!(a && a.deferredCutoffDay != null && a.deferredDebitDay != null); };
+
+  /** La case « paiement par carte » ne s'affiche que pour un compte à débit différé. */
+  function syncCardBox() { $('xCardWrap').hidden = !isDeferredAcc(+$('xAcc').value); }
+
+  const plural = (n, w) => n + ' ' + w + (n > 1 ? 's' : '');
+
+  function renderDeferred() {
+    const sel = $('dfAcc');
+    // Le réglage n'est rempli qu'à la première construction : un rechargement du suivi ne doit pas effacer une saisie en cours.
+    if (sel.options.length !== ACCOUNTS.length) {
+      sel.innerHTML = ACCOUNTS.map((a) => '<option value="' + a.id + '">' + esc(a.label) + '</option>').join('');
+      fillDeferredForm();
+    }
+    syncCardBox();
+    if (!DEFERRED.length) {
+      $('dfList').innerHTML = '<div class="empty">Aucun compte à débit différé. Règle-le ci-dessous : par exemple, pour le compte commun, achats groupés jusqu\'au 1er et prélevés le 4.</div>';
+      return;
+    }
+    $('dfList').innerHTML = DEFERRED.map((d) => {
+      const head = '<span class="nm"><b>' + esc(d.accountLabel) + '</b><span>Achats groupés jusqu\'au ' + d.cutoffDay + ' · prélevés le ' + d.debitDay + '</span></span>';
+      const rows = [];
+      if (d.closed) rows.push('<div class="fx paid"><span class="nm"><b>À prélever le ' + frDate(d.closed.debitOn) + '</b><span>Achats jusqu\'au ' + frDate(d.closed.closesOn) + ' · ' + plural(d.closed.count, 'opération') + '</span></span>' +
+        '<span class="st"><span class="chip warn"><i></i>' + f2(d.closed.amount) + '</span></span></div>' +
+        (d.closed.transfer > 0 ? '<p class="mut" style="margin:0 0 6px 4px;font-size:12.5px">Virement à prévoir le ' + frDate(d.closed.transferOn) + ' : <b>' + f2(d.closed.transfer) + '</b></p>' : ''));
+      rows.push('<div class="fx paid"><span class="nm"><b>En cours</b><span>Clôture le ' + frDate(d.open.closesOn) + ' · prélevé le ' + frDate(d.open.debitOn) + ' · ' + plural(d.open.count, 'opération') + '</span></span>' +
+        '<span class="st"><span class="chip"><i></i>' + f2(d.open.amount) + '</span></span></div>');
+      return '<div class="dfacc">' + head + rows.join('') + '</div>';
+    }).join('');
+  }
+
+  /** Préremplit le réglage avec celui du compte choisi. */
+  function fillDeferredForm() {
+    const a = ACCOUNTS.find((x) => x.id === +$('dfAcc').value);
+    $('dfCut').value = a && a.deferredCutoffDay != null ? a.deferredCutoffDay : '';
+    $('dfDeb').value = a && a.deferredDebitDay != null ? a.deferredDebitDay : '';
+    $('dfOff').disabled = !(a && a.deferredCutoffDay != null);
+  }
+
+  async function saveDeferred(ev, off) {
+    if (ev) ev.preventDefault();
+    const id = +$('dfAcc').value;
+    const cut = +$('dfCut').value, deb = +$('dfDeb').value;
+    if (!off && !(Number.isInteger(cut) && Number.isInteger(deb) && cut >= 1 && cut <= 28 && deb >= 1 && deb <= 28)) { dfMsg('Les jours doivent être compris entre 1 et 28.', true); return; }
+    $('dfSave').disabled = true; $('dfOff').disabled = true;
+    try {
+      const r = await api('/accounts/' + id + '/deferred', { method: 'PUT', json: off ? { cutoffDay: null, debitDay: null } : { cutoffDay: cut, debitDay: deb } });
+      ACCOUNTS = await api('/accounts');
+      const keep = $('xAcc').value;
+      buildSelects();
+      if (keep) $('xAcc').value = keep;
+      syncCardBox();
+      await loadSuivi();
+      dfMsg(off ? 'Débit différé désactivé.' : 'Enregistré.' + (r.flagged ? ' ' + plural(r.flagged, 'dépense') + ' déjà saisie' + (r.flagged > 1 ? 's' : '') + ' reprise' + (r.flagged > 1 ? 's' : '') + ' comme paiement par carte.' : ''));
+    } catch (e) { dfMsg(e.message, true); }
+    finally { $('dfSave').disabled = false; fillDeferredForm(); }
+  }
 
   /* ================= Charges fixes de la période ================= */
   function renderFixed(sm) {
@@ -1636,6 +1709,10 @@
   });
   $('loginForm').addEventListener('submit', submitLogin);
   $('xForm').addEventListener('submit', submitExp);
+  $('xAcc').addEventListener('change', () => { $('xCard').checked = true; syncCardBox(); });
+  $('dfAcc').addEventListener('change', fillDeferredForm);
+  $('dfForm').addEventListener('submit', (e) => saveDeferred(e, false));
+  $('dfOff').addEventListener('click', () => saveDeferred(null, true));
   $('xCancel').addEventListener('click', () => { resetForm(true); setMsg(''); $('xDate').value = defaultDate(); });
   $('jList').addEventListener('click', onJournalClick);
   $('fxList').addEventListener('click', onFixedClick);

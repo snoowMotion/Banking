@@ -208,6 +208,8 @@ public static class PasteEndpoints
             {
                 AccountId = account.Id, ProviderTransactionId = it.ProviderId, BookingDate = it.Date, Amount = parsed.Amount, Currency = account.Currency,
                 Status = it.Pending ? TransactionStatus.Pending : TransactionStatus.Booked, Counterparty = label, RemittanceInfo = detail, CreatedAt = now,
+                // Compte à débit différé : une ligne payée par carte entre dans l'encours du cycle.
+                IsCardPayment = account.IsDeferred && !it.Internal && TextNormalizer.Normalize(it.PaymentMethod).StartsWith("CARTE", StringComparison.Ordinal),
             };
             if (it.Internal) { tx.IsInternalTransfer = true; tx.CategorySource = CategorySource.Manual; }
             else

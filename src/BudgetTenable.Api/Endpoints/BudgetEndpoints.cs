@@ -59,7 +59,7 @@ public static class BudgetEndpoints
         });
 
         api.MapGet("/accounts", async (BudgetDbContext db, CancellationToken ct) =>
-            await db.Accounts.AsNoTracking().OrderBy(a => a.Id).Select(a => new AccountDto(a.Id, a.Label, a.Type, a.Currency)).ToListAsync(ct));
+            await db.Accounts.AsNoTracking().OrderBy(a => a.Id).Select(a => new AccountDto(a.Id, a.Label, a.Type, a.Currency, a.DeferredCutoffDay, a.DeferredDebitDay)).ToListAsync(ct));
     }
 
     /// <summary>Le budget tel qu'il est à la période <paramref name="period"/> (la période en cours si absente).</summary>

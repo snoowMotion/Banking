@@ -68,6 +68,8 @@ public static class TransactionEndpoints
                 IsInternalTransfer = input.IsInternalTransfer == true,
                 CreatedAt = time.GetUtcNow().UtcDateTime,
             };
+            // Sur un compte à débit différé, une saisie est un paiement par carte sauf indication contraire.
+            tx.IsCardPayment = account.IsDeferred && (input.IsCard ?? true) && !tx.IsInternalTransfer;
             tx.CategorySource = tx.CategoryId is null && !tx.IsInternalTransfer ? CategorySource.None : CategorySource.Manual;
             db.Transactions.Add(tx);
             await db.SaveChangesAsync(ct);
@@ -97,6 +99,8 @@ public static class TransactionEndpoints
             }
             tx.Note = Clean(input.Note);
             tx.IsInternalTransfer = input.IsInternalTransfer == true;
+            // « Carte » est un classement (pas une donnée bancaire) : modifiable aussi pour une opération venue de la banque.
+            tx.IsCardPayment = tx.Account is { IsDeferred: true } && (input.IsCard ?? tx.IsCardPayment) && !tx.IsInternalTransfer;
             tx.CategoryId = tx.IsInternalTransfer ? null : input.CategoryId;
             tx.CategorySource = tx.CategoryId is null && !tx.IsInternalTransfer ? CategorySource.None : CategorySource.Manual;
             await db.SaveChangesAsync(ct);

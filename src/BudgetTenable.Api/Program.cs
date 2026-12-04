@@ -127,6 +127,7 @@ api.MapImportExport();
 api.MapPaste();
 api.MapFixed();
 api.MapExtras();
+api.MapDeferred();
 api.MapOneOffs();
 api.MapCategories();
 api.MapBank();

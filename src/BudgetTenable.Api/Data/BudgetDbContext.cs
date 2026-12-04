@@ -59,6 +59,7 @@ public class BudgetDbContext(DbContextOptions<BudgetDbContext> options) : DbCont
             e.Property(x => x.Label).HasMaxLength(80).IsRequired();
             e.Property(x => x.Type).HasConversion<string>().HasMaxLength(12);
             e.Property(x => x.Currency).HasMaxLength(3);
+            e.Ignore(x => x.IsDeferred);
             e.HasIndex(x => x.ProviderAccountId);
         });
 

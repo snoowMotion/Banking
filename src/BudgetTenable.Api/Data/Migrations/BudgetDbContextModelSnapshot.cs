@@ -42,6 +42,12 @@ namespace BudgetTenable.Api.Data.Migrations
                         .HasMaxLength(3)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("DeferredCutoffDay")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("DeferredDebitDay")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("IbanMasked")
                         .HasColumnType("TEXT");
 
@@ -422,6 +428,9 @@ namespace BudgetTenable.Api.Data.Migrations
                         .IsRequired()
                         .HasMaxLength(3)
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsCardPayment")
+                        .HasColumnType("INTEGER");
 
                     b.Property<bool>("IsInternalTransfer")
                         .HasColumnType("INTEGER");

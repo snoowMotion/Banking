@@ -73,8 +73,8 @@ Si la banque de l'utilisateur n'est pas couverte, la solution de repli est l'**i
 
 - `Settings` : jour de début de période (défaut 28), revenus (net, partenaire, CAF), primes annuelles, première période de virement, soldes de départ des pots, indicateurs de virement LDDS par période, pourcentages par poste, montants des charges fixes.
 - `Category` : id, libellé, groupe (`variable` | `pot` | `fixe` | `ignore`), pourcentage, ordre.
-- `Account` : id interne, id fournisseur, libellé, type (`perso` | `commun`), devise. **Ne jamais journaliser ni exposer l'IBAN en clair** (le stocker chiffré ou tronqué).
-- `Transaction` : id, accountId, `providerTransactionId`, `bookingDate`, `valueDate`, `amount` (décimal, négatif = débit), `currency`, `status` (`booked` | `pending`), `counterparty`, `remittanceInfo`, `categoryId` (nullable), `categorySource` (`rule` | `manual` | `none`), `isInternalTransfer` (bool), `note`, `createdAt`.
+- `Account` : id interne, id fournisseur, libellé, type (`perso` | `commun`), devise, et pour un compte à débit différé le jour de clôture et le jour de prélèvement des achats par carte. **Ne jamais journaliser ni exposer l'IBAN en clair** (le stocker chiffré ou tronqué).
+- `Transaction` : id, accountId, `providerTransactionId`, `bookingDate`, `valueDate`, `amount` (décimal, négatif = débit), `currency`, `status` (`booked` | `pending`), `counterparty`, `remittanceInfo`, `categoryId` (nullable), `categorySource` (`rule` | `manual` | `none`), `isInternalTransfer` (bool), `isCardPayment` (bool : paiement par carte d'un compte à débit différé), `note`, `createdAt`.
 - `Rule` : motif (contient / regex) sur contrepartie et libellé, catégorie cible, priorité, sens (débit/crédit), plage de montants optionnelle.
 - `BankSession` : sessionId, banque, `validUntil`, état, dernier succès de synchro. Les secrets (clé privée, jetons) restent hors base : variables d'environnement ou Docker secrets.
 - `Expense` manuelle : une `Transaction` avec `providerTransactionId` nul (pour les dépenses en espèces ou à saisir à la main, comme dans le prototype).
@@ -88,6 +88,7 @@ Si la banque de l'utilisateur n'est pas couverte, la solution de repli est l'**i
 - **Charges fixes** : détecter par règles les prélèvements récurrents (crédit, télécom, assurances, abonnements) et les marquer `fixe` pour qu'ils ne comptent pas dans l'enveloppe variable. Afficher les écarts entre montant attendu et montant réel.
 - **Pots** : une dépense imputée à un pot est payée depuis le LDDS dans la pratique ; elle réduit le solde du pot, pas l'enveloppe variable.
 - **Catégorisation** : appliquer les règles par priorité décroissante. Le reste va dans une boîte « À trier » ; chaque tri manuel propose de créer une règle (« toujours classer X en Y »).
+- **Débit différé** : les paiements par carte d'un compte à débit différé sont regroupés jusqu'au jour de clôture (inclus) puis prélevés d'un coup au jour de prélèvement. L'appli affiche l'encours par cycle (clos en attente de prélèvement, en cours) et le virement à prévoir la veille ; le budget reste calculé à la date d'achat.
 - **Fuseau et dates** : Europe/Paris. Calculs de période en dates locales, jamais en UTC.
 - **Argent** : `decimal` en C#, jamais de flottants pour les montants.
 
