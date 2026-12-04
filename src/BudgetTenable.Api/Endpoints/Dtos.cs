@@ -29,20 +29,21 @@ public sealed record CategoryUpdate(string Id, string? Label, decimal? Percentag
 public sealed record BudgetUpdate(BudgetSettings Settings, List<CategoryUpdate>? Categories, string? Period = null, bool? Propagate = null);
 public sealed record ResetRequest(string? Period);
 
-public sealed record AccountDto(int Id, string Label, AccountType Type, string Currency);
+public sealed record AccountDto(int Id, string Label, AccountType Type, string Currency, int? DeferredCutoffDay = null, int? DeferredDebitDay = null);
 
 public sealed record TransactionDto(
     int Id, int AccountId, string AccountLabel, DateOnly Date, decimal Amount, string? Counterparty, string? Remittance,
-    string? Note, string? CategoryId, string Source, bool IsInternalTransfer, bool IsManual, string Status, string SuggestedPattern)
+    string? Note, string? CategoryId, string Source, bool IsInternalTransfer, bool IsManual, string Status, string SuggestedPattern, bool IsCard = false)
 {
     public static TransactionDto From(Transaction t) => new(
         t.Id, t.AccountId, t.Account?.Label ?? "", t.BookingDate, t.Amount, t.Counterparty, t.RemittanceInfo, t.Note, t.CategoryId,
         t.CategorySource.ToString().ToLowerInvariant(), t.IsInternalTransfer, t.IsManual, t.Status.ToString().ToLowerInvariant(),
-        BudgetTenable.Core.Rules.RuleMatcher.SuggestPattern(t));
+        BudgetTenable.Core.Rules.RuleMatcher.SuggestPattern(t), t.IsCardPayment);
 }
 
 /// <summary>Montant signé comme en banque : négatif = dépense, positif = remboursement.</summary>
-public sealed record TransactionInput(DateOnly? Date, decimal? Amount, string? CategoryId, string? Note, int? AccountId, bool? IsInternalTransfer);
+/// <param name="IsCard">Paiement par carte d'un compte à débit différé (vrai par défaut sur un tel compte).</param>
+public sealed record TransactionInput(DateOnly? Date, decimal? Amount, string? CategoryId, string? Note, int? AccountId, bool? IsInternalTransfer, bool? IsCard = null);
 public sealed record TransactionList(int Total, List<TransactionDto> Items);
 
 public sealed record RuleDto(

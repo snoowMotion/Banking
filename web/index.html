@@ -180,6 +180,7 @@
       </form>
       <div class="xrow">
         <label class="chk" for="xRef"><input type="checkbox" id="xRef"><span>Remboursement<small>Retire le montant de la catégorie.</small></span></label>
+        <label class="chk" for="xCard" id="xCardWrap" hidden><input type="checkbox" id="xCard" checked><span>Paiement par carte<small>Compte à débit différé : compté dans l'encours jusqu'au prélèvement.</small></span></label>
         <button class="btn" id="xCancel" type="button" hidden>Annuler la modification</button>
         <span class="msg" id="xMsg" role="status" aria-live="polite"></span>
       </div>
@@ -207,6 +208,23 @@
         <p class="sub">Dépenses variables cumulées, face à un budget réparti également sur le mois.</p>
         <div class="key"><span><i style="border-color:var(--c-var)"></i>Dépensé</span><span><i class="dash" style="border-color:var(--muted)"></i>Rythme prévu</span></div>
         <div id="paceChart" class="chart"></div>
+      </section>
+
+      <section class="panel wide" aria-labelledby="h-df">
+        <h2 id="h-df">Débit différé</h2>
+        <p class="sub">Les paiements par carte d'un compte à débit différé sont regroupés, puis prélevés d'un coup. Ici, l'encours : ce que tu as déjà dépensé mais qui n'est pas encore sorti du compte. Le budget, lui, reste calculé à la date d'achat.</p>
+        <div id="dfList" class="fxlist"></div>
+        <details class="dfset" id="dfSet">
+          <summary>Régler le débit différé d'un compte</summary>
+          <form id="dfForm" class="xform" autocomplete="off" style="margin-top:12px">
+            <div class="xf"><label for="dfAcc">Compte</label><select id="dfAcc" class="ctl"></select></div>
+            <div class="xf"><label for="dfCut">Achats groupés jusqu'au</label><div class="inp"><input id="dfCut" type="number" inputmode="numeric" min="1" max="28" step="1" aria-label="Jour de clôture"><span>du mois (inclus)</span></div></div>
+            <div class="xf"><label for="dfDeb">Prélevés le</label><div class="inp"><input id="dfDeb" type="number" inputmode="numeric" min="1" max="28" step="1" aria-label="Jour de prélèvement"><span>du mois</span></div></div>
+            <div class="xf"><button class="btn primary" id="dfSave" type="submit" style="height:36px">Enregistrer</button></div>
+            <div class="xf"><button class="btn" id="dfOff" type="button" style="height:36px">Désactiver</button></div>
+          </form>
+        </details>
+        <p class="msg" id="dfMsg" role="status" aria-live="polite"></p>
       </section>
 
       <section class="panel wide" aria-labelledby="h-fx">
