@@ -50,12 +50,19 @@ public static class BudgetEndpoints
             var spendable = timeline.AllCategories.Where(c => c.Group is CategoryGroup.Variable or CategoryGroup.Pot or CategoryGroup.Fixe or CategoryGroup.Extra or CategoryGroup.Exceptional).Select(c => c.Id).ToHashSet();
             var rows = await db.Transactions.AsNoTracking()
                 .Where(t => t.CategoryId != null && !t.IsInternalTransfer && t.BookingDate >= from && t.BookingDate < to)
-                .Select(t => new { t.Id, t.BookingDate, t.CategoryId, t.Amount, FromBank = t.ProviderTransactionId != null, t.Note, t.Counterparty, t.RemittanceInfo })
+                .Select(t => new { t.Id, t.BookingDate, t.CategoryId, t.Amount, t.AccountId, t.IsCardPayment, FromBank = t.ProviderTransactionId != null, t.Note, t.Counterparty, t.RemittanceInfo })
                 .ToListAsync(ct);
             var entries = rows.Where(r => spendable.Contains(r.CategoryId!))
                 .Select(r => new SpendEntry(r.BookingDate, r.CategoryId!, r.Amount, r.Id, r.FromBank, r.Note ?? r.Counterparty ?? r.RemittanceInfo)).ToList();
 
-            return Results.Ok(PeriodSummaryCalculator.Calculate(timeline, entries, k, clock.Today));
+            // Débit différé : les achats par carte que le réel compte déjà (variable et exceptionnel), avec leur date de prélèvement.
+            var rules = (await db.Accounts.AsNoTracking().Where(a => a.DeferredCutoffDay != null && a.DeferredDebitDay != null).ToListAsync(ct))
+                .ToDictionary(a => a.Id, a => new DeferredRule(a.DeferredCutoffDay!.Value, a.DeferredDebitDay!.Value));
+            var counted = timeline.AllCategories.Where(c => c.Group is CategoryGroup.Variable or CategoryGroup.Exceptional).Select(c => c.Id).ToHashSet();
+            var cardLines = rows.Where(r => r.IsCardPayment && rules.ContainsKey(r.AccountId) && counted.Contains(r.CategoryId!))
+                .Select(r => { var rule = rules[r.AccountId]; return new CardLine(r.BookingDate, rule.DebitOf(rule.CloseOf(r.BookingDate)), -r.Amount); }).ToList();
+
+            return Results.Ok(PeriodSummaryCalculator.Calculate(timeline, entries, k, clock.Today, cardLines));
         });
 
         api.MapGet("/accounts", async (BudgetDbContext db, CancellationToken ct) =>

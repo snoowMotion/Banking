@@ -296,4 +296,67 @@ public class PeriodSummaryTests
         s.PotStart = "2026-01";
         Assert.Equal(D("2026-01-28"), PeriodSummaryCalculator.RequiredWindow(s, PeriodKey.Parse("2026-12")).From);
     }
+
+    // ---------- Décalage de la carte différée (achats groupés jusqu'au 1er, prélevés le 4) ----------
+
+    private static readonly DeferredRule Card = new(1, 4);
+
+    private static CardLine CardBuy(string date, decimal spent) => new(D(date), Card.DebitOf(Card.CloseOf(D(date))), spent);
+
+    private static PeriodSummary RunCard(string today, string key, params CardLine[] lines)
+    {
+        var entries = lines.Select(l => new SpendEntry(l.Date, "shop", -l.Spent)).ToList();
+        return PeriodSummaryCalculator.Calculate(BudgetDefaults.Settings(), BudgetDefaults.Categories(), entries, PeriodKey.Parse(key), D(today), lines);
+    }
+
+    [Fact]
+    public void Without_card_lines_the_actual_flow_has_no_shift()
+    {
+        var s = Run(new[] { new SpendEntry(D("2026-10-30"), "shop", -200m) }, "2026-10-30");
+        Near(0m, s.Actual.CardShift, "décalage");
+        Near(s.Balance, s.Actual.AfterSaving, "réel après LDDS = reste du mois");
+    }
+
+    [Fact]
+    public void A_debit_for_earlier_purchases_leaves_the_account_this_period_and_purchases_not_yet_debited_stay_in_the_bank()
+    {
+        // Période 28 nov. → 27 déc., au 10 déc. : le cycle de novembre (2 nov. → 1er déc.) a été prélevé le 4 déc.
+        var s = RunCard("2026-12-10", "2026-11", CardBuy("2026-11-15", 100m), CardBuy("2026-11-30", 50m), CardBuy("2026-12-05", 30m));
+
+        Near(30m, s.Actual.CardPending, "dépensé, pas encore prélevé");   // 5 déc. : prélevé le 4 janv.
+        Near(100m, s.Actual.CardEarlier, "prélevé pour des achats d'avant"); // 15 nov. : avant la période, prélevé le 4 déc.
+        Near(-70m, s.Actual.CardShift, "décalage");
+        // Variable : 30 nov. + 5 déc., par date d'achat (le 15 nov. appartient à la période précédente).
+        Near(80m, s.VariableSpent, "variable à la date d'achat");
+        // Le budget ne change pas ; seul le réel de trésorerie en tient compte.
+        Near(s.Balance + s.Actual.CardShift, s.Actual.AfterSaving, "réel après LDDS = reste du mois + décalage");
+        Near(s.Actual.TotalOut, s.Actual.Fixed + s.Actual.Variable + s.Actual.OneOff + 70m, "sorties réelles");
+        Near(0m, s.Planned.CardShift, "le prévu n'a pas de décalage");
+    }
+
+    [Fact]
+    public void Purchases_not_yet_debited_give_a_positive_shift()
+    {
+        var s = RunCard("2026-12-03", "2026-11", CardBuy("2026-11-30", 50m), CardBuy("2026-12-01", 20m), CardBuy("2026-12-02", 10m));
+        // Le 3 déc., le cycle de novembre (jusqu'au 1er) attend son prélèvement du 4 : tout reste à la banque.
+        Near(80m, s.Actual.CardPending, "dépensé, pas encore prélevé");
+        Near(0m, s.Actual.CardEarlier);
+        Near(80m, s.Actual.CardShift);
+    }
+
+    [Fact]
+    public void A_past_period_is_read_at_its_last_day()
+    {
+        // Période 28 oct. → 27 nov., lue en décembre : l'achat du 20 nov. appartient au cycle prélevé le 4 déc., donc après la fin de la période.
+        var s = RunCard("2026-12-10", "2026-10", CardBuy("2026-11-20", 60m), CardBuy("2026-10-29", 40m));
+        Near(60m, s.Actual.CardPending, "pas encore prélevé à la fin de la période");
+        Near(0m, s.Actual.CardEarlier);
+    }
+
+    [Fact]
+    public void A_future_period_has_no_shift()
+    {
+        var s = RunCard("2026-12-10", "2027-01", CardBuy("2027-01-05", 20m));
+        Near(0m, s.Actual.CardShift);
+    }
 }

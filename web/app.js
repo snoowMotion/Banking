@@ -809,6 +809,7 @@
   /** Bilan détaillé : une colonne « Prévu » (budget du mois) et une colonne « Réel à date ». */
   function bilanHtml(sm) {
     const P = sm.planned, A = sm.actual;
+    const hasShift = Math.abs(A.cardPending) > 0.5 || Math.abs(A.cardEarlier) > 0.5;
     const amt = (v, neg) => (neg && Math.round(v) !== 0 ? '&minus;' : '') + f(v);   // pas de « −0 € »
     const row = (label, p, a, cls, neg) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td>' + label + '</td><td class="n r">' + amt(p, neg) + '</td><td class="n r">' + amt(a, neg) + '</td></tr>';
     // Delta : couleur selon l'état du budget (vert, orange, rouge). Reste sur le compte : vert si positif, rouge sinon.
@@ -823,13 +824,15 @@
       row('Charges fixes', P.fixed, A.fixed, '', true) +
       row('Variable (enveloppes)', P.variable, A.variable, '', true) +
       (P.oneOff || A.oneOff ? row('Budgets exceptionnels', P.oneOff, A.oneOff, '', true) : '') +
+      (hasShift ? '<tr><td>Carte différée : décalage</td><td class="n r">&mdash;</td><td class="n r">' + fsg(A.cardShift).replace('-', '\u2212') + '</td></tr>' : '') +
       row('Total des sorties', P.totalOut, A.totalOut, 'sum', true) +
       sgn('Delta (entrées − sorties)', P.delta, A.delta, 'sum delta') +
       '<tr class="grp"><td colspan="3">Épargne</td></tr>' +
       row('Mis de côté (virement LDDS)', P.saved, A.saved, '', true) +
       sgn('Reste sur le compte', P.afterSaving, A.afterSaving, 'res', true) +
       '</tbody></table>' +
-      '<p class="mutline" style="margin-top:8px">Réel à date : variable et budgets exceptionnels au dépensé, charges fixes comptées en entier. Le suivi charge par charge est plus haut.</p>';
+      '<p class="mutline" style="margin-top:8px">Réel à date : variable et budgets exceptionnels au dépensé, charges fixes comptées en entier. Le suivi charge par charge est plus haut.</p>' +
+      (hasShift ? '<p class="mutline" style="margin-top:6px">Carte différée : <b>' + f(A.cardPending) + '</b> dépensés par carte dans la période et pas encore prélevés (ils sont encore à la banque), <b>' + f(A.cardEarlier) + '</b> prélevés dans la période pour des achats d’avant. Les lignes ci-dessus restent à la date d’achat ; le décalage ramène le total à ce qui a réellement quitté les comptes.</p>' : '');
     return h;
   }
 
