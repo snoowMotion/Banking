@@ -162,4 +162,35 @@ public class ApiDeferredTests
         Assert.False(t.GetProperty("isManual").GetBoolean());
         Assert.True(t.GetProperty("isCard").GetBoolean());
     }
+
+    [Fact]
+    public async Task The_period_actual_carries_the_card_shift_but_the_budget_balance_does_not_move()
+    {
+        // 10 décembre : le cycle de novembre (jusqu'au 1er déc.) a été prélevé le 4.
+        using var f = new AppFactory { Now = new DateTimeOffset(2026, 12, 10, 11, 0, 0, TimeSpan.Zero) };
+        var c = await f.LoggedInAsync();
+        await SetRule(c, Commun, 1, 4);
+        await Add(c, "2026-11-15", -100m, Commun);                          // période précédente, prélevé le 4 déc. : déjà sorti
+        await Add(c, "2026-11-30", -50m, Commun);                           // dans la période, prélevé le 4 déc. : déjà sorti
+        await Add(c, "2026-12-05", -30m, Commun);                           // dans la période, prélevé le 4 janv. : encore à la banque
+        await Add(c, "2026-12-06", -25m, Commun, isCard: false);            // immédiat : pas de décalage
+        await Add(c, "2026-12-05", -12m, 1);                                // autre compte : pas de décalage
+
+        var p = await Json(await c.GetAsync("/api/periods/2026-11"));
+        var actual = p.GetProperty("actual");
+        Assert.Equal(30m, actual.GetProperty("cardPending").GetDecimal());
+        Assert.Equal(100m, actual.GetProperty("cardEarlier").GetDecimal());
+        Assert.Equal(-70m, actual.GetProperty("cardShift").GetDecimal());
+        Assert.Equal(0m, p.GetProperty("planned").GetProperty("cardShift").GetDecimal());
+
+        // Le budget reste à la date d'achat : 50 + 30 + 25 + 12 dépensés, et le reste du mois est celui d'avant.
+        Assert.Equal(117m, p.GetProperty("variableSpent").GetDecimal());
+        Assert.Equal(p.GetProperty("balance").GetDecimal() - 70m, actual.GetProperty("afterSaving").GetDecimal());
+
+        // Sans débit différé réglé, aucun décalage.
+        await SetRule(c, Commun, null, null);
+        var off = await Json(await c.GetAsync("/api/periods/2026-11"));
+        Assert.Equal(0m, off.GetProperty("actual").GetProperty("cardShift").GetDecimal());
+        Assert.Equal(off.GetProperty("balance").GetDecimal(), off.GetProperty("actual").GetProperty("afterSaving").GetDecimal());
+    }
 }

@@ -26,10 +26,15 @@ public sealed record OneOffLine(string CategoryId, string Label, decimal Budget,
 /// Entrées, sorties et delta d'une période. Les sorties sont les charges fixes, le variable et les budgets exceptionnels ;
 /// le virement vers le LDDS (<see cref="Saved"/>) est de l'épargne mise de côté : il vient après le delta, pas dedans.
 /// </summary>
-public sealed record PeriodFlow(decimal Income, decimal Extra, decimal Fixed, decimal Variable, decimal OneOff, decimal Saved)
+/// <param name="CardPending">Réel seulement : dépensé dans la période par carte (compte à débit différé) et pas encore prélevé : cet argent est encore à la banque.</param>
+/// <param name="CardEarlier">Réel seulement : prélevé dans la période pour des achats par carte datés d'avant la période.</param>
+public sealed record PeriodFlow(decimal Income, decimal Extra, decimal Fixed, decimal Variable, decimal OneOff, decimal Saved,
+    decimal CardPending = 0, decimal CardEarlier = 0)
 {
     public decimal TotalIn => Income + Extra;
-    public decimal TotalOut => Fixed + Variable + OneOff;
+    /// <summary>Décalage de la carte différée : positif = encore à la banque, négatif = déjà sorti pour des achats d'avant. Il corrige la date, pas le montant.</summary>
+    public decimal CardShift => CardPending - CardEarlier;
+    public decimal TotalOut => Fixed + Variable + OneOff - CardShift;
     /// <summary>Entrées moins sorties, avant le virement vers le LDDS.</summary>
     public decimal Delta => TotalIn - TotalOut;
     /// <summary>Ce qui reste sur le compte une fois le LDDS viré.</summary>
@@ -83,6 +88,12 @@ public sealed record PeriodSummary(
 /// Dépense imputée à une catégorie : montant signé comme en banque (négatif = débit).
 /// Un crédit rattaché à une catégorie réduit donc la dépense de cette catégorie.
 /// </summary>
+/// <summary>
+/// Achat par carte d'un compte à débit différé, classé dans une catégorie variable ou exceptionnelle (donc compté dans le réel) :
+/// sa date d'achat, la date où il est prélevé, et le montant dépensé (positif).
+/// </summary>
+public readonly record struct CardLine(DateOnly Date, DateOnly DebitOn, decimal Spent);
+
 public readonly record struct SpendEntry(DateOnly Date, string CategoryId, decimal Amount, int Id = 0, bool FromBank = false, string? Label = null)
 {
     public decimal Spent => -Amount;
@@ -109,11 +120,14 @@ public static class PeriodSummaryCalculator
 
     /// <summary>Budget sans historique (mêmes valeurs à toutes les périodes).</summary>
     public static PeriodSummary Calculate(
-        BudgetSettings s, IReadOnlyCollection<Category> categories, IReadOnlyCollection<SpendEntry> entries, PeriodKey key, DateOnly today) =>
-        Calculate(BudgetTimeline.Static(s, categories), entries, key, today);
+        BudgetSettings s, IReadOnlyCollection<Category> categories, IReadOnlyCollection<SpendEntry> entries, PeriodKey key, DateOnly today,
+        IReadOnlyCollection<CardLine>? cardLines = null) =>
+        Calculate(BudgetTimeline.Static(s, categories), entries, key, today, cardLines);
 
     /// <param name="entries">Transactions catégorisées, hors virements internes, dans la fenêtre requise.</param>
-    public static PeriodSummary Calculate(BudgetTimeline timeline, IReadOnlyCollection<SpendEntry> entries, PeriodKey key, DateOnly today)
+    /// <param name="cardLines">Achats par carte des comptes à débit différé (voir <see cref="CardLine"/>) : ils servent au décalage du réel.</param>
+    public static PeriodSummary Calculate(BudgetTimeline timeline, IReadOnlyCollection<SpendEntry> entries, PeriodKey key, DateOnly today,
+        IReadOnlyCollection<CardLine>? cardLines = null)
     {
         var view = timeline.At(key);
         var s = view.Settings;
@@ -244,6 +258,17 @@ public static class PeriodSummaryCalculator
                 oneOffSpentBy.Where(kv => oneOffLines.All(l => l.CategoryId != kv.Key)).Sum(kv => kv.Value.Count)));
         var oneOffBudget = oneOffLines.Sum(l => l.Budget);
 
+        // Décalage de la carte différée, « à date » : aujourd'hui pour la période en cours, son dernier jour pour une période passée,
+        // rien pour une période à venir. Les achats de la période pas encore prélevés restent à la banque ; les prélèvements de la
+        // période pour des achats d'avant ont déjà quitté le compte.
+        decimal cardPending = 0, cardEarlier = 0;
+        if (cardLines is { Count: > 0 } && (isCurrent || isPast))
+        {
+            var asOf = isCurrent ? today : endEx.AddDays(-1);
+            cardPending = cardLines.Where(l => l.Date >= start && l.Date < endEx && l.DebitOn > asOf).Sum(l => l.Spent);
+            cardEarlier = cardLines.Where(l => l.Date < start && l.DebitOn >= start && l.DebitOn <= asOf).Sum(l => l.Spent);
+        }
+
         var provisions = r.LddsTransfer;
         return new PeriodSummary(
             key.ToString(), Periods.Label(key, day), start, endEx.AddDays(-1), length, elapsed, isCurrent, isPast,
@@ -251,6 +276,6 @@ public static class PeriodSummaryCalculator
             r.Income + extraIncome - r.FixedMonthly - provisions - varSpent - oneOffSpent, r.SavingsAmount - oneOffBudget, envelopes, pots, pots.Sum(p => p.Balance),
             daily, history, s.LddsDone.GetValueOrDefault(key.ToString()), fixedLines, extraIncome, extraLines, oneOffBudget, oneOffSpent, oneOffLines,
             new PeriodFlow(r.Income, extraIncome, r.FixedMonthly, varBudget, oneOffBudget, provisions),
-            new PeriodFlow(r.Income, extraIncome, r.FixedMonthly, varSpent, oneOffSpent, provisions));
+            new PeriodFlow(r.Income, extraIncome, r.FixedMonthly, varSpent, oneOffSpent, provisions, cardPending, cardEarlier));
     }
 }
